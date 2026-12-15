@@ -1,0 +1,153 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { supabase, isConfigured } from "./supabase";
+import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes } from "lucide-react";
+
+const SIZES = ["XS", "S", "M", "L", "XL", "XXL", "ONE SIZE"];
+const money = (v) => new Intl.NumberFormat("ru-RU").format(Number(v || 0));
+
+export default function App() {
+  const [page, setPage] = useState("store");
+  const [products, setProducts] = useState([]);
+  const [variants, setVariants] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [session, setSession] = useState(null);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("Все");
+  const [modal, setModal] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState(emptyDraft());
+
+  function emptyDraft() {
+    return { name: "", category: "Одежда", description: "", price: "", image: null, sizes: Object.fromEntries(SIZES.map(s => [s, 0])) };
+  }
+
+  async function loadProducts() {
+    if (!isConfigured) { setLoading(false); return; }
+    setLoading(true);
+    const { data, error } = await supabase.from("products").select("*, product_variants(*)").eq("active", true).order("created_at", { ascending: false });
+    if (error) setError(error.message);
+    else {
+      setProducts(data || []);
+      const map = {};
+      (data || []).forEach(p => { map[p.id] = p.product_variants || []; });
+      setVariants(map);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    if (!isConfigured) return;
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    loadProducts();
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  const categories = useMemo(() => ["Все", ...new Set(products.map(p => p.category).filter(Boolean))], [products]);
+  const filtered = products.filter(p =>
+    (category === "Все" || p.category === category) &&
+    (p.name || "").toLowerCase().includes(search.toLowerCase())
+  );
+
+  async function signIn(e) {
+    e.preventDefault(); setError("");
+    const form = new FormData(e.currentTarget);
+    const { error } = await supabase.auth.signInWithPassword({
+      email: form.get("email"), password: form.get("password")
+    });
+    if (error) setError(error.message);
+  }
+
+  async function signOut() { await supabase.auth.signOut(); setPage("store"); }
+
+  function openNew() { setEditing(null); setDraft(emptyDraft()); setModal(true); }
+  function openEdit(p) {
+    const sizes = Object.fromEntries(SIZES.map(s => [s, 0]));
+    (p.product_variants || []).forEach(v => { sizes[v.size] = v.stock; });
+    setEditing(p); setDraft({ name: p.name, category: p.category || "Одежда", description: p.description || "", price: p.price, image: null, image_url: p.image_url || "", sizes });
+    setModal(true);
+  }
+
+  async function saveProduct(e) {
+    e.preventDefault(); setError("");
+    if (!draft.name.trim() || !draft.price) { setError("Укажи название и цену товара."); return; }
+    let imageUrl = draft.image_url || null;
+    if (draft.image) {
+      const ext = draft.image.name.split(".").pop();
+      const path = `${crypto.randomUUID()}.${ext}`;
+      const { error: uploadError } = await supabase.storage.from("product-images").upload(path, draft.image, { upsert: false });
+      if (uploadError) { setError(uploadError.message); return; }
+      const { data } = supabase.storage.from("product-images").getPublicUrl(path);
+      imageUrl = data.publicUrl;
+    }
+    const payload = { name: draft.name.trim(), category: draft.category, description: draft.description, price: Number(draft.price), image_url: imageUrl, active: true };
+    let productId = editing?.id;
+    if (editing) {
+      const { error } = await supabase.from("products").update(payload).eq("id", productId);
+      if (error) { setError(error.message); return; }
+      const { error: delError } = await supabase.from("product_variants").delete().eq("product_id", productId);
+      if (delError) { setError(delError.message); return; }
+    } else {
+      const { data, error } = await supabase.from("products").insert(payload).select().single();
+      if (error) { setError(error.message); return; }
+      productId = data.id;
+    }
+    const rows = Object.entries(draft.sizes).map(([size, stock]) => ({ product_id: productId, size, stock: Number(stock || 0) }));
+    const { error: variantError } = await supabase.from("product_variants").insert(rows);
+    if (variantError) { setError(variantError.message); return; }
+    setModal(false); await loadProducts();
+  }
+
+  async function deleteProduct(p) {
+    if (!confirm(`Удалить «${p.name}»?`)) return;
+    const { error } = await supabase.from("products").update({ active: false }).eq("id", p.id);
+    if (error) setError(error.message); else loadProducts();
+  }
+
+  const totalStock = (p) => (p.product_variants || []).reduce((n, v) => n + Number(v.stock || 0), 0);
+
+  if (!isConfigured) return <SetupGuide />;
+
+  return <div className="app">
+    <header className="topbar">
+      <button className="brand" onClick={() => setPage("store")}><span className="brand-mark">I</span><span>ISTANBUL<small>FASHION STORE</small></span></button>
+      <nav><button className={page === "store" ? "active" : ""} onClick={() => setPage("store")}>Магазин</button>{session && <button className={page === "admin" ? "active" : ""} onClick={() => setPage("admin")}>Управление</button>}</nav>
+      {session ? <button className="outline small" onClick={signOut}><LogOut size={15}/> Выйти</button> : <button className="outline small" onClick={() => setPage("login")}>Вход администратора</button>}
+    </header>
+
+    {page === "login" && <main className="login-wrap"><form className="login-card" onSubmit={signIn}><p className="eyebrow">ЗАКРЫТЫЙ ДОСТУП</p><h1>Вход в админку</h1><label>Email<input name="email" type="email" required placeholder="admin@example.com"/></label><label>Пароль<input name="password" type="password" required placeholder="Пароль"/></label><button className="primary">Войти</button>{error && <p className="error">{error}</p>}</form></main>}
+
+    {page === "store" && <main>
+      <section className="hero"><p className="eyebrow">НОВАЯ КОЛЛЕКЦИЯ</p><h1>Стиль начинается<br/>с <i>ISTANBUL.</i></h1><p>Одежда на каждый день. Выбирай свой образ.</p><button className="light-button" onClick={() => document.getElementById("catalog").scrollIntoView({ behavior: "smooth" })}>Смотреть каталог <span>↘</span></button><div className="hero-word">ISTANBUL</div></section>
+      <section id="catalog" className="catalog"><div className="section-head"><div><p className="eyebrow">НАШ ВЫБОР</p><h2>Каталог</h2></div><div className="search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск товара"/></div></div>
+        <div className="filters">{categories.map(c => <button key={c} className={category === c ? "selected" : ""} onClick={() => setCategory(c)}>{c}</button>)}</div>
+        {loading ? <p className="muted">Загружаем каталог…</p> : filtered.length === 0 ? <div className="empty"><Shirt size={30}/><p>Пока товаров нет.</p><span>Добавь первый товар через панель управления.</span></div> :
+          <div className="product-grid">{filtered.map(p => <article className="product" key={p.id}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}<span className="tag">{p.category}</span></div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div><strong>{money(p.price)}</strong></div><div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div></article>)}</div>}
+      </section>
+    </main>}
+
+    {page === "admin" && (session ? <main className="admin">
+      <div className="admin-heading"><div><p className="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Товары</h1><p className="muted">Добавляй товары, загружай фото и контролируй остатки.</p></div><button className="primary" onClick={openNew}><Plus size={17}/> Добавить товар</button></div>
+      <div className="stats"><div><Package/><span>Товаров</span><b>{products.length}</b></div><div><Boxes/><span>Единиц на складе</span><b>{products.reduce((n,p) => n + totalStock(p), 0)}</b></div><div><Shirt/><span>Категорий</span><b>{categories.length - 1}</b></div></div>
+      {error && <p className="error">{error}</p>}
+      <div className="table-wrap"><table><thead><tr><th>ТОВАР</th><th>ЦЕНА</th><th>РАЗМЕРЫ И ОСТАТКИ</th><th>ВСЕГО</th><th></th></tr></thead><tbody>
+        {products.map(p => <tr key={p.id}><td><div className="table-product">{p.image_url ? <img src={p.image_url}/> : <div className="thumb-empty"/>}<div><b>{p.name}</b><small>{p.category}</small></div></div></td><td>{money(p.price)}</td><td><div className="stock-list">{(p.product_variants || []).map(v => <span key={v.id} className={v.stock === 0 ? "out" : ""}>{v.size}: {v.stock}</span>)}</div></td><td><b>{totalStock(p)}</b></td><td><div className="actions"><button onClick={() => openEdit(p)} title="Изменить"><Pencil size={16}/></button><button onClick={() => deleteProduct(p)} title="Удалить"><Trash2 size={16}/></button></div></td></tr>)}
+      </tbody></table></div>
+    </main> : <main className="login-wrap"><div className="login-card"><h2>Нужен вход</h2><p>Войди как администратор, чтобы управлять товарами.</p><button className="primary" onClick={() => setPage("login")}>Перейти ко входу</button></div></main>)}
+
+    {modal && <div className="modal-backdrop" onClick={() => setModal(false)}><form className="modal" onSubmit={saveProduct} onClick={e => e.stopPropagation()}><div className="modal-head"><div><p className="eyebrow">КАТАЛОГ</p><h2>{editing ? "Изменить товар" : "Новый товар"}</h2></div><button type="button" className="icon-button" onClick={() => setModal(false)}><X/></button></div>
+      <label>Название товара<input value={draft.name} onChange={e => setDraft({...draft, name:e.target.value})} placeholder="Например, Hoodie Black" required/></label>
+      <div className="two-col"><label>Категория<input value={draft.category} onChange={e => setDraft({...draft, category:e.target.value})} placeholder="Худи, футболки…"/></label><label>Цена<input type="number" min="0" step="1" value={draft.price} onChange={e => setDraft({...draft, price:e.target.value})} placeholder="450000" required/></label></div>
+      <label>Описание<textarea rows="2" value={draft.description} onChange={e => setDraft({...draft, description:e.target.value})} placeholder="Краткое описание"/></label>
+      <label className="upload"><ImagePlus/><span><b>Фотография товара</b><small>{draft.image?.name || (draft.image_url ? "Фото уже загружено · выбери новое, чтобы заменить" : "Нажми, чтобы выбрать фото")}</small></span><input type="file" accept="image/*" onChange={e => setDraft({...draft, image:e.target.files?.[0] || null})}/></label>
+      <div><div className="label-row"><b>Размеры и остатки</b><small>Укажи количество для каждого размера</small></div><div className="size-editor">{SIZES.map(s => <label key={s}><span>{s}</span><input type="number" min="0" step="1" value={draft.sizes[s] ?? 0} onChange={e => setDraft({...draft, sizes:{...draft.sizes, [s]:e.target.value}})}/></label>)}</div></div>
+      {error && <p className="error">{error}</p>}<div className="modal-actions"><button type="button" className="outline" onClick={() => setModal(false)}>Отмена</button><button className="primary">{editing ? "Сохранить изменения" : "Добавить товар"}</button></div>
+    </form></div>}
+    <footer>ISTANBUL <span>FASHION STORE</span></footer>
+  </div>;
+}
+
+function SetupGuide() {
+  return <div className="setup"><div className="setup-card"><div className="brand-mark">I</div><p className="eyebrow">ПЕРВЫЙ ЗАПУСК</p><h1>ISTANBUL</h1><p>Интерфейс магазина готов. Чтобы товары и фотографии сохранялись онлайн и были видны всем посетителям, подключи бесплатный проект Supabase.</p><ol><li>Создай проект на <a href="https://supabase.com" target="_blank" rel="noreferrer">supabase.com</a>.</li><li>В SQL Editor выполни содержимое файла <code>supabase-setup.sql</code> из этой папки.</li><li>В Project Settings → API скопируй Project URL и anon key в файл <code>.env</code> по примеру <code>.env.example</code>.</li><li>В Supabase → Authentication → Users создай пользователя администратора.</li><li>Перезапусти сайт командой <code>npm run dev</code>.</li></ol><p className="note">Не публикуй service_role key и не вставляй его в браузерный код. Админ-доступ защищён политиками базы данных.</p><p className="muted">После подключения войди через «Вход администратора» и добавляй товары.</p></div></div>;
+}
