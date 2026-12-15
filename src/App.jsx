@@ -42,13 +42,14 @@ async function prepareProductImage(file) {
       );
     });
 
-    const safeName = (file.name || "product").replace(/\\.[^.]+$/, "");
+    const safeName = (file.name || "product").replace(/\.[^.]+$/, "");
     return new File([blob], `${safeName}.jpg`, { type: "image/jpeg", lastModified: Date.now() });
   } finally {
     if (bitmap && typeof bitmap.close === "function") bitmap.close();
   }
 }
-\n
+
+
 async function readZipImages(file) {
   const buffer = await file.arrayBuffer();
   const view = new DataView(buffer);
@@ -225,7 +226,7 @@ export default function App() {
         });
         if (uploadError) throw new Error(`Фото «${image.name}»: ${uploadError.message}`);
         const { data: urlData } = supabase.storage.from("product-images").getPublicUrl(path);
-        const filename = image.name.replace(/\\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+        const filename = image.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
         const { error: insertError } = await supabase.from("products").insert({
           name: filename || "Товар",
           category: "",
