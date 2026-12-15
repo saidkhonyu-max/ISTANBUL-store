@@ -21,6 +21,11 @@ create table if not exists public.product_variants (
 alter table public.products enable row level security;
 alter table public.product_variants enable row level security;
 
+-- Table privileges. RLS policies below still control which rows can be accessed.
+grant usage on schema public to anon, authenticated;
+grant select on public.products, public.product_variants to anon, authenticated;
+grant insert, update, delete on public.products, public.product_variants to authenticated;
+
 -- Anyone can read active products and their size availability.
 create policy "Public can read active products"
 on public.products for select using (active = true);
