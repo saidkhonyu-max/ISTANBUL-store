@@ -5,7 +5,50 @@ import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Box
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL", "ONE SIZE"];
 const money = (v) => new Intl.NumberFormat("ru-RU").format(Number(v || 0));
 
-export default function App() {
+
+async function prepareProductImage(file) {
+  if (!file || !file.type.startsWith("image/")) {
+    throw new Error("Выбери файл изображения.");
+  }
+
+  let bitmap;
+  try {
+    if (typeof createImageBitmap === "function") {
+      bitmap = await createImageBitmap(file);
+    } else {
+      bitmap = await new Promise((resolve, reject) => {
+        const image = new Image();
+        const url = URL.createObjectURL(file);
+        image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Не удалось открыть фото. Сохрани его в формате JPG или PNG и попробуй снова.")); };
+        image.src = url;
+      });
+    }
+
+    const maxSide = 1800;
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Не удалось обработать фото в браузере.");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        result => result ? resolve(result) : reject(new Error("Не удалось сжать фото. Попробуй другое изображение.")),
+        "image/jpeg",
+        0.82
+      );
+    });
+
+    const safeName = (file.name || "product").replace(/\\.[^.]+$/, "");
+    return new File([blob], `${safeName}.jpg`, { type: "image/jpeg", lastModified: Date.now() });
+  } finally {
+    if (bitmap && typeof bitmap.close === "function") bitmap.close();
+  }
+}
+\nexport default function App() {
   const [page, setPage] = useState("store");
   const [products, setProducts] = useState([]);
   const [variants, setVariants] = useState({});
@@ -74,12 +117,26 @@ export default function App() {
     if (!draft.name.trim() || !draft.price) { setError("Укажи название и цену товара."); return; }
     let imageUrl = draft.image_url || null;
     if (draft.image) {
-      const ext = draft.image.name.split(".").pop();
-      const path = `${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await supabase.storage.from("product-images").upload(path, draft.image, { upsert: false });
-      if (uploadError) { setError(uploadError.message); return; }
-      const { data } = supabase.storage.from("product-images").getPublicUrl(path);
-      imageUrl = data.publicUrl;
+      try {
+        const preparedImage = await prepareProductImage(draft.image);
+        const path = `${crypto.randomUUID()}.jpg`;
+        const { error: uploadError } = await supabase.storage
+          .from("product-images")
+          .upload(path, preparedImage, {
+            upsert: false,
+            contentType: "image/jpeg",
+            cacheControl: "3600"
+          });
+        if (uploadError) {
+          setError(`Не удалось загрузить фото: ${uploadError.message}`);
+          return;
+        }
+        const { data } = supabase.storage.from("product-images").getPublicUrl(path);
+        imageUrl = data.publicUrl;
+      } catch (imageError) {
+        setError(imageError?.message || "Не удалось обработать фотографию.");
+        return;
+      }
     }
     const payload = { name: draft.name.trim(), category: draft.category, description: draft.description, price: Number(draft.price), image_url: imageUrl, active: true };
     let productId = editing?.id;
