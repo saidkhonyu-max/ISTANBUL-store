@@ -14,13 +14,18 @@ async function prepareProductImage(file) {
   let bitmap;
   try {
     if (typeof createImageBitmap === "function") {
-      bitmap = await createImageBitmap(file);
-    } else {
+      try {
+        bitmap = await createImageBitmap(file);
+      } catch {
+        bitmap = null;
+      }
+    }
+    if (!bitmap) {
       bitmap = await new Promise((resolve, reject) => {
         const image = new Image();
         const url = URL.createObjectURL(file);
         image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
-        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Не удалось открыть фото. Сохрани его в формате JPG или PNG и попробуй снова.")); };
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Формат фото не поддерживается браузером. Пропускаю файл; лучше использовать JPG или PNG.")); };
         image.src = url;
       });
     }
@@ -218,28 +223,42 @@ export default function App() {
     try {
       const images = await readZipImages(archive);
       let completed = 0;
+      let skipped = 0;
+      const failed = [];
       for (const image of images) {
-        const preparedImage = await prepareProductImage(image);
-        const path = `${crypto.randomUUID()}.jpg`;
-        const { error: uploadError } = await supabase.storage.from("product-images").upload(path, preparedImage, {
-          upsert: false, contentType: "image/jpeg", cacheControl: "3600"
-        });
-        if (uploadError) throw new Error(`Фото «${image.name}»: ${uploadError.message}`);
-        const { data: urlData } = supabase.storage.from("product-images").getPublicUrl(path);
-        const filename = image.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
-        const { error: insertError } = await supabase.from("products").insert({
-          name: filename || "Товар",
-          category: "",
-          description: "",
-          price: 0,
-          image_url: urlData.publicUrl,
-          active: true
-        });
-        if (insertError) throw new Error(`Товар «${filename}»: ${insertError.message}`);
-        completed++;
-        setImportProgress(`Загружено ${completed} из ${images.length}…`);
+        const filename = image.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Товар";
+        try {
+          const { data: existing } = await supabase.from("products").select("id").eq("name", filename).limit(1);
+          if (existing?.length) {
+            skipped++;
+            setImportProgress(`Пропущено ${skipped}, загружено ${completed} из ${images.length}…`);
+            continue;
+          }
+          const preparedImage = await prepareProductImage(image);
+          const path = `${crypto.randomUUID()}.jpg`;
+          const { error: uploadError } = await supabase.storage.from("product-images").upload(path, preparedImage, {
+            upsert: false, contentType: "image/jpeg", cacheControl: "3600"
+          });
+          if (uploadError) throw new Error(uploadError.message);
+          const { data: urlData } = supabase.storage.from("product-images").getPublicUrl(path);
+          const { error: insertError } = await supabase.from("products").insert({
+            name: filename,
+            category: "",
+            description: "",
+            price: 0,
+            image_url: urlData.publicUrl,
+            active: true
+          });
+          if (insertError) throw new Error(insertError.message);
+          completed++;
+        } catch (fileError) {
+          skipped++;
+          failed.push(`${image.name}: ${fileError?.message || "ошибка обработки"}`);
+        }
+        setImportProgress(`Загружено ${completed}, пропущено ${skipped} из ${images.length}…`);
       }
-      setImportProgress(`Готово: создано ${completed} объявлений.`);
+      setImportProgress(`Готово: создано ${completed}, пропущено ${skipped}. ${failed.length ? "Неподдерживаемые или ошибочные файлы перечислены в сообщении." : ""}`);
+      if (failed.length) setError(failed.slice(0, 8).join("\n"));
       await loadProducts();
     } catch (err) {
       setError(err?.message || "Не удалось импортировать ZIP.");
