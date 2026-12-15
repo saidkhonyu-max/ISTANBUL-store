@@ -48,7 +48,55 @@ async function prepareProductImage(file) {
     if (bitmap && typeof bitmap.close === "function") bitmap.close();
   }
 }
-\nexport default function App() {
+\n
+async function readZipImages(file) {
+  const buffer = await file.arrayBuffer();
+  const view = new DataView(buffer);
+  const decoder = new TextDecoder("utf-8");
+  let end = -1;
+  for (let i = Math.max(0, buffer.byteLength - 65557); i <= buffer.byteLength - 22; i++) {
+    if (view.getUint32(i, true) === 0x06054b50) end = i;
+  }
+  if (end < 0) throw new Error("Не найден ZIP-архив. Создай обычный ZIP и попробуй снова.");
+  const count = view.getUint16(end + 10, true);
+  let cursor = view.getUint32(end + 16, true);
+  const images = [];
+  for (let i = 0; i < count; i++) {
+    if (view.getUint32(cursor, true) !== 0x02014b50) break;
+    const flags = view.getUint16(cursor + 8, true);
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const nameBytes = new Uint8Array(buffer, cursor + 46, nameLength);
+    const name = decoder.decode(nameBytes);
+    cursor += 46 + nameLength + extraLength + commentLength;
+    if (name.endsWith("/") || !/\.(jpe?g|png|webp|gif|heic)$/i.test(name)) continue;
+    if (flags & 1) throw new Error("ZIP защищён паролем. Убери пароль и создай архив заново.");
+    if (view.getUint32(localOffset, true) !== 0x04034b50) continue;
+    const localNameLength = view.getUint16(localOffset + 26, true);
+    const localExtraLength = view.getUint16(localOffset + 28, true);
+    const start = localOffset + 30 + localNameLength + localExtraLength;
+    const compressed = buffer.slice(start, start + compressedSize);
+    let data;
+    if (method === 0) data = compressed;
+    else if (method === 8 && typeof DecompressionStream !== "undefined") {
+      data = await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+    } else {
+      throw new Error("Этот ZIP использует неподдерживаемый способ сжатия. Создай обычный ZIP на iPhone или компьютере.");
+    }
+    const ext = name.split(".").pop().toLowerCase();
+    const mime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : ext === "heic" ? "image/heic" : "image/jpeg";
+    const filename = name.split("/").pop();
+    images.push(new File([data], filename, { type: mime }));
+  }
+  if (!images.length) throw new Error("В ZIP не найдено фотографий JPG, PNG, WEBP, GIF или HEIC.");
+  return images;
+}
+
+export default function App() {
   const [page, setPage] = useState("store");
   const [products, setProducts] = useState([]);
   const [variants, setVariants] = useState({});
@@ -59,6 +107,8 @@ async function prepareProductImage(file) {
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
+  const [importProgress, setImportProgress] = useState("");
+  const [importing, setImporting] = useState(false);
   const [draft, setDraft] = useState(emptyDraft());
 
   function emptyDraft() {
@@ -156,6 +206,49 @@ async function prepareProductImage(file) {
     setModal(false); await loadProducts();
   }
 
+
+  async function importZip(e) {
+    const archive = e.target.files?.[0];
+    e.target.value = "";
+    if (!archive) return;
+    setError("");
+    setImporting(true);
+    setImportProgress("Читаю ZIP-архив…");
+    try {
+      const images = await readZipImages(archive);
+      let completed = 0;
+      for (const image of images) {
+        const preparedImage = await prepareProductImage(image);
+        const path = `${crypto.randomUUID()}.jpg`;
+        const { error: uploadError } = await supabase.storage.from("product-images").upload(path, preparedImage, {
+          upsert: false, contentType: "image/jpeg", cacheControl: "3600"
+        });
+        if (uploadError) throw new Error(`Фото «${image.name}»: ${uploadError.message}`);
+        const { data: urlData } = supabase.storage.from("product-images").getPublicUrl(path);
+        const filename = image.name.replace(/\\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+        const { error: insertError } = await supabase.from("products").insert({
+          name: filename || "Товар",
+          category: "",
+          description: "",
+          price: 0,
+          image_url: urlData.publicUrl,
+          active: true
+        });
+        if (insertError) throw new Error(`Товар «${filename}»: ${insertError.message}`);
+        completed++;
+        setImportProgress(`Загружено ${completed} из ${images.length}…`);
+      }
+      setImportProgress(`Готово: создано ${completed} объявлений.`);
+      await loadProducts();
+    } catch (err) {
+      setError(err?.message || "Не удалось импортировать ZIP.");
+      setImportProgress("Импорт остановлен. Уже загруженные объявления сохранены.");
+      await loadProducts();
+    } finally {
+      setImporting(false);
+    }
+  }
+
   async function deleteProduct(p) {
     if (!confirm(`Удалить «${p.name}»?`)) return;
     const { error } = await supabase.from("products").update({ active: false }).eq("id", p.id);
@@ -180,16 +273,17 @@ async function prepareProductImage(file) {
       <section id="catalog" className="catalog"><div className="section-head"><div><p className="eyebrow">НАШ ВЫБОР</p><h2>Каталог</h2></div><div className="search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск товара"/></div></div>
         <div className="filters">{categories.map(c => <button key={c} className={category === c ? "selected" : ""} onClick={() => setCategory(c)}>{c}</button>)}</div>
         {loading ? <p className="muted">Загружаем каталог…</p> : filtered.length === 0 ? <div className="empty"><Shirt size={30}/><p>Пока товаров нет.</p><span>Добавь первый товар через панель управления.</span></div> :
-          <div className="product-grid">{filtered.map(p => <article className="product" key={p.id}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}<span className="tag">{p.category}</span></div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div><strong>{money(p.price)}</strong></div><div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div></article>)}</div>}
+          <div className="product-grid">{filtered.map(p => <article className="product" key={p.id}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}<span className="tag">{p.category}</span></div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div>{Number(p.price) > 0 && <strong>{money(p.price)}</strong>}</div>{(p.product_variants || []).length > 0 && <div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div>}</article>)}</div>}
       </section>
     </main>}
 
     {page === "admin" && (session ? <main className="admin">
-      <div className="admin-heading"><div><p className="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Товары</h1><p className="muted">Добавляй товары, загружай фото и контролируй остатки.</p></div><button className="primary" onClick={openNew}><Plus size={17}/> Добавить товар</button></div>
+      <div className="admin-heading"><div><p className="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Товары</h1><p className="muted">Добавляй товары, загружай фото и контролируй остатки.</p></div><div className="admin-buttons"><label className={`outline zip-import ${importing ? "disabled" : ""}`}><Package size={17}/> {importing ? "Импорт…" : "Импорт ZIP"}<input type="file" accept=".zip,application/zip" disabled={importing} onChange={importZip}/></label><button className="primary" onClick={openNew}><Plus size={17}/> Добавить товар</button></div></div>
+      {importProgress && <p className="import-progress">{importProgress}</p>}
       <div className="stats"><div><Package/><span>Товаров</span><b>{products.length}</b></div><div><Boxes/><span>Единиц на складе</span><b>{products.reduce((n,p) => n + totalStock(p), 0)}</b></div><div><Shirt/><span>Категорий</span><b>{categories.length - 1}</b></div></div>
       {error && <p className="error">{error}</p>}
       <div className="table-wrap"><table><thead><tr><th>ТОВАР</th><th>ЦЕНА</th><th>РАЗМЕРЫ И ОСТАТКИ</th><th>ВСЕГО</th><th></th></tr></thead><tbody>
-        {products.map(p => <tr key={p.id}><td><div className="table-product">{p.image_url ? <img src={p.image_url}/> : <div className="thumb-empty"/>}<div><b>{p.name}</b><small>{p.category}</small></div></div></td><td>{money(p.price)}</td><td><div className="stock-list">{(p.product_variants || []).map(v => <span key={v.id} className={v.stock === 0 ? "out" : ""}>{v.size}: {v.stock}</span>)}</div></td><td><b>{totalStock(p)}</b></td><td><div className="actions"><button onClick={() => openEdit(p)} title="Изменить"><Pencil size={16}/></button><button onClick={() => deleteProduct(p)} title="Удалить"><Trash2 size={16}/></button></div></td></tr>)}
+        {products.map(p => <tr key={p.id}><td><div className="table-product">{p.image_url ? <img src={p.image_url}/> : <div className="thumb-empty"/>}<div><b>{p.name}</b><small>{p.category}</small></div></div></td><td>{Number(p.price) > 0 ? money(p.price) : "—"}</td><td><div className="stock-list">{(p.product_variants || []).map(v => <span key={v.id} className={v.stock === 0 ? "out" : ""}>{v.size}: {v.stock}</span>)}</div></td><td><b>{totalStock(p)}</b></td><td><div className="actions"><button onClick={() => openEdit(p)} title="Изменить"><Pencil size={16}/></button><button onClick={() => deleteProduct(p)} title="Удалить"><Trash2 size={16}/></button></div></td></tr>)}
       </tbody></table></div>
     </main> : <main className="login-wrap"><div className="login-card"><h2>Нужен вход</h2><p>Войди как администратор, чтобы управлять товарами.</p><button className="primary" onClick={() => setPage("login")}>Перейти ко входу</button></div></main>)}
 
