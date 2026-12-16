@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase, isConfigured } from "./supabase";
-import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes } from "lucide-react";
+import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes, MapPin } from "lucide-react";
 
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL", "ONE SIZE"];
 const money = (v) => new Intl.NumberFormat("ru-RU").format(Number(v || 0));
