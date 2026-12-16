@@ -316,6 +316,7 @@ export default function App() {
           <h3>Размеры и наличие</h3>
           {(selectedProduct.product_variants || []).length ? <div className="detail-sizes">{selectedProduct.product_variants.map(v => <span key={v.id} className={Number(v.stock) > 0 ? "available" : "unavailable"}>{v.size}<small>{Number(v.stock) > 0 ? "В наличии" : "Нет"}</small></span>)}</div> : <p className="detail-muted">Информация о размерах пока не добавлена.</p>}
           <div className="detail-note"><Package size={18}/><span>Актуальная информация о товаре из каталога ISTANBUL.</span></div>
+          <a className="detail-back-button order-button" href="tel:+998901239020">Оформить заказ <span>☎</span></a>
           <button className="detail-back-button" onClick={() => { setPage("store"); setSelectedProduct(null); }}>Продолжить покупки <span>↗</span></button>
         </section>
       </div>
