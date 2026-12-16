@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase, isConfigured } from "./supabase";
-import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes, MapPin, ArrowLeft, ArrowRight } from "lucide-react";
+import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes, MapPin, ArrowLeft, ArrowRight, Heart, ShoppingBag, History, SlidersHorizontal } from "lucide-react";
 
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL", "ONE SIZE"];
 const money = (v) => new Intl.NumberFormat("ru-RU").format(Number(v || 0));
@@ -111,6 +111,14 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Все");
+  const [favoriteIds, setFavoriteIds] = useState(() => JSON.parse(localStorage.getItem("istanbul-favorites") || "[]"));
+  const [cart, setCart] = useState(() => JSON.parse(localStorage.getItem("istanbul-cart") || "[]"));
+  const [orderHistory, setOrderHistory] = useState(() => JSON.parse(localStorage.getItem("istanbul-orders") || "[]"));
+  const [selectedSize, setSelectedSize] = useState("");
+  const [sizeFilter, setSizeFilter] = useState("Все размеры");
+  const [sortOrder, setSortOrder] = useState("newest");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
@@ -147,8 +155,26 @@ export default function App() {
   const categories = useMemo(() => ["Все", ...new Set(products.map(p => p.category).filter(Boolean))], [products]);
   const filtered = products.filter(p =>
     (category === "Все" || p.category === category) &&
-    (p.name || "").toLowerCase().includes(search.toLowerCase())
-  );
+    (p.name || "").toLowerCase().includes(search.toLowerCase()) &&
+    (!minPrice || Number(p.price) >= Number(minPrice)) &&
+    (!maxPrice || Number(p.price) <= Number(maxPrice)) &&
+    (sizeFilter === "Все размеры" || (p.product_variants || []).some(v => v.size === sizeFilter && Number(v.stock) > 0))
+  ).sort((a,b) => sortOrder === "price-low" ? Number(a.price)-Number(b.price) : sortOrder === "price-high" ? Number(b.price)-Number(a.price) : sortOrder === "name" ? a.name.localeCompare(b.name, "ru") : new Date(b.created_at)-new Date(a.created_at));
+
+  useEffect(() => { localStorage.setItem("istanbul-favorites", JSON.stringify(favoriteIds)); }, [favoriteIds]);
+  useEffect(() => { localStorage.setItem("istanbul-cart", JSON.stringify(cart)); }, [cart]);
+  useEffect(() => { localStorage.setItem("istanbul-orders", JSON.stringify(orderHistory)); }, [orderHistory]);
+  const toggleFavorite = id => setFavoriteIds(old => old.includes(id) ? old.filter(x=>x!==id) : [...old,id]);
+  const addToCart = (product,size="") => {
+    if (!size) { setError("Сначала выбери размер."); return; }
+    setCart(old => { const key=product.id+":"+size; const found=old.find(x=>x.key===key); return found ? old.map(x=>x.key===key?{...x,quantity:x.quantity+1}:x) : [...old,{key,productId:product.id,name:product.name,image_url:product.image_url,price:Number(product.price||0),size,quantity:1}]; });
+    setError("");
+  };
+  const changeCartQty=(key,delta)=>setCart(old=>old.map(x=>x.key===key?{...x,quantity:Math.max(1,x.quantity+delta)}:x));
+  const removeCartItem=key=>setCart(old=>old.filter(x=>x.key!==key));
+  const cartTotal=cart.reduce((sum,x)=>sum+x.price*x.quantity,0);
+  const favoriteProducts=products.filter(p=>favoriteIds.includes(p.id));
+  const completeOrder=()=>{if(!cart.length)return;const order={id:"IST-"+Date.now().toString().slice(-8),date:new Date().toISOString(),items:cart,total:cartTotal,status:"Ожидает подтверждения"};setOrderHistory(old=>[order,...old]);setCart([]);setPage("orders");};
 
   async function signIn(e) {
     e.preventDefault(); setError("");
@@ -283,7 +309,7 @@ export default function App() {
   return <div className="app">
     <header className="topbar">
       <button className="brand" onClick={() => setPage("store")}><span className="brand-mark">I</span><span>ISTANBUL<small>FASHION STORE</small></span></button>
-      <nav><button className={page === "store" ? "active" : ""} onClick={() => setPage("store")}>Магазин</button>{session && <button className={page === "admin" ? "active" : ""} onClick={() => setPage("admin")}>Управление</button>}</nav>
+      <nav><button className={page === "store" ? "active" : ""} onClick={() => setPage("store")}>Магазин</button><button className={page === "favorites" ? "active" : ""} onClick={() => setPage("favorites")}><Heart size={14}/> Избранное {favoriteIds.length||""}</button><button className={page === "cart" ? "active" : ""} onClick={() => setPage("cart")}><ShoppingBag size={14}/> Корзина {cart.length||""}</button><button className={page === "orders" ? "active" : ""} onClick={() => setPage("orders")}><History size={14}/> Заказы</button>{session && <button className={page === "admin" ? "active" : ""} onClick={() => setPage("admin")}>Управление</button>}</nav>
       {session ? <button className="outline small" onClick={signOut}><LogOut size={15}/> Выйти</button> : <button className="outline small" onClick={() => setPage("login")}>Вход администратора</button>}
     </header>
 
@@ -292,9 +318,9 @@ export default function App() {
     {page === "store" && <main>
       <section className="hero"><p className="eyebrow">НОВАЯ КОЛЛЕКЦИЯ</p><h1>Стиль начинается<br/>с <i>ISTANBUL.</i></h1><p>Одежда на каждый день. Выбирай свой образ.</p><a className="hero-address" href="https://yandex.ru/navi/org/super_taxi/22692189593?si=2ayy541rggv8dy6yrtwpt8j0u8" target="_blank" rel="noreferrer"><MapPin size={16}/><span><b>ISTANBUL</b><small>Мирзо-Улугбекский район, массив Феруза-2, 9А</small></span><span className="address-arrow">↗</span></a><button className="light-button catalog-cta" onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}>Смотреть каталог <ArrowRight size={18}/></button><div className="hero-word">ISTANBUL</div></section>
       <section id="catalog" className="catalog"><div className="section-head"><div><p className="eyebrow">НАШ ВЫБОР</p><h2>Каталог</h2></div><div className="search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск товара"/></div></div>
-        <div className="filters">{categories.map(c => <button key={c} className={category === c ? "selected" : ""} onClick={() => setCategory(c)}>{c}</button>)}</div>
+        <div className="filters">{categories.map(c => <button key={c} className={category === c ? "selected" : ""} onClick={() => setCategory(c)}>{c}</button>)}</div><div className="catalog-tools"><label><SlidersHorizontal size={15}/> Сортировка<select value={sortOrder} onChange={e=>setSortOrder(e.target.value)}><option value="newest">Сначала новые</option><option value="price-low">Сначала дешевле</option><option value="price-high">Сначала дороже</option><option value="name">По названию</option></select></label><label>Размер<select value={sizeFilter} onChange={e=>setSizeFilter(e.target.value)}>{["Все размеры",...SIZES].map(x=><option key={x}>{x}</option>)}</select></label><label>От <input type="number" min="0" value={minPrice} onChange={e=>setMinPrice(e.target.value)} placeholder="0"/></label><label>До <input type="number" min="0" value={maxPrice} onChange={e=>setMaxPrice(e.target.value)} placeholder="Любая"/></label></div>
         {loading ? <p className="muted">Загружаем каталог…</p> : filtered.length === 0 ? <div className="empty"><Shirt size={30}/><p>Пока товаров нет.</p><span>Добавь первый товар через панель управления.</span></div> :
-          <div className="product-grid">{filtered.map(p => <article className="product" key={p.id} role="button" tabIndex={0} onClick={() => { setSelectedProduct(p); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedProduct(p); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); } }}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}{p.category && <span className="tag">{p.category}</span>}</div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div>{Number(p.price) > 0 && <strong>{money(p.price)}</strong>}</div>{(p.product_variants || []).length > 0 && <div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div>}</article>)}</div>}
+          <div className="product-grid">{filtered.map(p => <article className="product" key={p.id} role="button" tabIndex={0} onClick={() => { setSelectedProduct(p); setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||""); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedProduct(p); setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||""); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); } }}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}{p.category && <span className="tag">{p.category}</span>}<button className={`favorite-button ${favoriteIds.includes(p.id)?"is-favorite":""}`} aria-label="Избранное" onClick={e=>{e.stopPropagation();toggleFavorite(p.id);}}><Heart size={17} fill={favoriteIds.includes(p.id)?"currentColor":"none"}/></button></div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div>{Number(p.price) > 0 && <strong>{money(p.price)}</strong>}</div>{(p.product_variants || []).length > 0 && <div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div>}</article>)}</div>}
       </section>
     </main>}
 
@@ -315,7 +341,7 @@ export default function App() {
           <div className="detail-rule"/>
           <h3>Размеры и наличие</h3>
           {(selectedProduct.product_variants || []).length ? <div className="detail-sizes">{selectedProduct.product_variants.map(v => <span key={v.id} className={Number(v.stock) > 0 ? "available" : "unavailable"}>{v.size}<small>{Number(v.stock) > 0 ? "В наличии" : "Нет"}</small></span>)}</div> : <p className="detail-muted">Информация о размерах пока не добавлена.</p>}
-          <div className="detail-note"><Package size={18}/><span>Актуальная информация о товаре из каталога ISTANBUL.</span></div>
+          <div className="detail-note"><Package size={18}/><span>Актуальная информация о товаре из каталога ISTANBUL.</span></div><label className="detail-size-select">Выбери размер<select value={selectedSize} onChange={e=>setSelectedSize(e.target.value)}><option value="">Выбрать размер</option>{(selectedProduct.product_variants||[]).filter(v=>Number(v.stock)>0).map(v=><option key={v.id} value={v.size}>{v.size} · осталось {v.stock}</option>)}</select></label><button className="detail-back-button add-cart-button" onClick={()=>addToCart(selectedProduct,selectedSize)}><ShoppingBag size={17}/> Добавить в корзину</button><button className="detail-back-button favorite-detail-button" onClick={()=>toggleFavorite(selectedProduct.id)}><Heart size={17} fill={favoriteIds.includes(selectedProduct.id)?"currentColor":"none"}/>{favoriteIds.includes(selectedProduct.id)?"В избранном":"В избранное"}</button>
           <a className="detail-back-button order-button" href="tel:+998901239020">Оформить заказ <span>☎</span></a>
           <button className="detail-back-button" onClick={() => { setPage("store"); setSelectedProduct(null); }}>Продолжить покупки <span>↗</span></button>
         </section>
@@ -323,7 +349,11 @@ export default function App() {
       <section className="detail-extra"><p className="eyebrow">ISTANBUL FASHION STORE</p><h2>Детали имеют значение.</h2><p>Изучите описание, доступные размеры и наличие перед покупкой.</p></section>
     </main>}
 
-    {page === "admin" && (session ? <main className="admin">
+
+    {page === "favorites" && <main className="catalog utility-page"><div className="section-head"><div><p className="eyebrow">ВАША ПОДБОРКА</p><h2>Избранное</h2></div></div>{favoriteProducts.length?<div className="product-grid">{favoriteProducts.map(p=><article className="product" key={p.id} onClick={()=>{setSelectedProduct(p);setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||"");setPage("product");}}><div className="product-image">{p.image_url&&<img src={p.image_url} alt={p.name}/>}<button className="favorite-button is-favorite" onClick={e=>{e.stopPropagation();toggleFavorite(p.id);}}><Heart size={17} fill="currentColor"/></button></div><div className="product-info"><h3>{p.name}</h3><strong>{money(p.price)} сум</strong></div></article>)}</div>:<div className="empty"><Heart/><p>Пока ничего не сохранено</p><span>Нажми на сердечко в карточке товара.</span></div>}</main>}
+    {page === "cart" && <main className="catalog utility-page"><div className="section-head"><div><p className="eyebrow">ВАШ ВЫБОР</p><h2>Корзина</h2></div></div>{cart.length?<><div className="cart-list">{cart.map(item=><article className="cart-row" key={item.key}>{item.image_url&&<img src={item.image_url} alt={item.name}/>}<div className="cart-row-info"><b>{item.name}</b><span>Размер: {item.size}</span><strong>{money(item.price)} сум</strong><div className="quantity"><button onClick={()=>changeCartQty(item.key,-1)}>−</button><span>{item.quantity}</span><button onClick={()=>changeCartQty(item.key,1)}>＋</button><button className="remove-cart" onClick={()=>removeCartItem(item.key)}>Удалить</button></div></div></article>)}</div><div className="cart-summary"><span>Итого</span><strong>{money(cartTotal)} сум</strong><button className="primary" onClick={completeOrder}>Оформить заказ</button><p>История хранится на этом устройстве.</p></div></>:<div className="empty"><ShoppingBag/><p>Корзина пока пуста</p><button className="primary" onClick={()=>setPage("store")}>Перейти в каталог</button></div>}</main>}
+    {page === "orders" && <main className="catalog utility-page"><div className="section-head"><div><p className="eyebrow">ВАШИ ПОКУПКИ</p><h2>История заказов</h2></div></div>{orderHistory.length?<div className="orders-list">{orderHistory.map(order=><article className="order-card" key={order.id}><div className="order-card-head"><b>Заказ {order.id}</b><span>{new Date(order.date).toLocaleString("ru-RU")}</span></div>{order.items.map(item=><div className="order-item" key={item.key}>{item.name} · {item.size} × {item.quantity}<strong>{money(item.price*item.quantity)} сум</strong></div>)}<div className="order-card-foot"><span>{order.status}</span><b>{money(order.total)} сум</b></div></article>)}</div>:<div className="empty"><History/><p>Заказов пока нет</p></div>}</main>}
+\n    {page === "admin" && (session ? <main className="admin">
       <div className="admin-heading"><div><p className="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Товары</h1><p className="muted">Добавляй товары, загружай фото и контролируй остатки.</p></div><div className="admin-buttons"><label className={`outline zip-import ${importing ? "disabled" : ""}`}><Package size={17}/> {importing ? "Импорт…" : "Импорт ZIP"}<input type="file" accept=".zip,application/zip" disabled={importing} onChange={importZip}/></label><button className="primary" onClick={openNew}><Plus size={17}/> Добавить товар</button></div></div>
       {importProgress && <p className="import-progress">{importProgress}</p>}
       <div className="stats"><div><Package/><span>Товаров</span><b>{products.length}</b></div><div><Boxes/><span>Единиц на складе</span><b>{products.reduce((n,p) => n + totalStock(p), 0)}</b></div><div><Shirt/><span>Категорий</span><b>{categories.length - 1}</b></div></div>
