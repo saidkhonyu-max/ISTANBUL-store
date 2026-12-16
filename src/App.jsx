@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase, isConfigured } from "./supabase";
-import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes, MapPin } from "lucide-react";
+import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes, MapPin, ArrowLeft, ArrowRight } from "lucide-react";
 
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL", "ONE SIZE"];
 const money = (v) => new Intl.NumberFormat("ru-RU").format(Number(v || 0));
@@ -290,7 +290,7 @@ export default function App() {
     {page === "login" && <main className="login-wrap"><form className="login-card" onSubmit={signIn}><p className="eyebrow">ЗАКРЫТЫЙ ДОСТУП</p><h1>Вход в админку</h1><label>Email<input name="email" type="email" required placeholder="admin@example.com"/></label><label>Пароль<input name="password" type="password" required placeholder="Пароль"/></label><button className="primary">Войти</button>{error && <p className="error">{error}</p>}</form></main>}
 
     {page === "store" && <main>
-      <section className="hero"><p className="eyebrow">НОВАЯ КОЛЛЕКЦИЯ</p><h1>Стиль начинается<br/>с <i>ISTANBUL.</i></h1><p>Одежда на каждый день. Выбирай свой образ.</p><a className="hero-address" href="https://yandex.ru/navi/org/super_taxi/22692189593?si=2ayy541rggv8dy6yrtwpt8j0u8" target="_blank" rel="noreferrer"><MapPin size={16}/><span><b>ISTANBUL</b><small>Мирзо-Улугбекский район, массив Феруза-2, 9А</small></span><span className="address-arrow">↗</span></a><button className="light-button" onClick={() => document.getElementById("catalog").scrollIntoView({ behavior: "smooth" })}>Смотреть каталог <span>↘</span></button><div className="hero-word">ISTANBUL</div></section>
+      <section className="hero"><p className="eyebrow">НОВАЯ КОЛЛЕКЦИЯ</p><h1>Стиль начинается<br/>с <i>ISTANBUL.</i></h1><p>Одежда на каждый день. Выбирай свой образ.</p><a className="hero-address" href="https://yandex.ru/navi/org/super_taxi/22692189593?si=2ayy541rggv8dy6yrtwpt8j0u8" target="_blank" rel="noreferrer"><MapPin size={16}/><span><b>ISTANBUL</b><small>Мирзо-Улугбекский район, массив Феруза-2, 9А</small></span><span className="address-arrow">↗</span></a><button className="light-button catalog-cta" onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}>Смотреть каталог <ArrowRight size={18}/></button><div className="hero-word">ISTANBUL</div></section>
       <section id="catalog" className="catalog"><div className="section-head"><div><p className="eyebrow">НАШ ВЫБОР</p><h2>Каталог</h2></div><div className="search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск товара"/></div></div>
         <div className="filters">{categories.map(c => <button key={c} className={category === c ? "selected" : ""} onClick={() => setCategory(c)}>{c}</button>)}</div>
         {loading ? <p className="muted">Загружаем каталог…</p> : filtered.length === 0 ? <div className="empty"><Shirt size={30}/><p>Пока товаров нет.</p><span>Добавь первый товар через панель управления.</span></div> :
@@ -299,7 +299,7 @@ export default function App() {
     </main>}
 
     {page === "product" && selectedProduct && <main className="product-page">
-      <button className="back-link" onClick={() => { setPage("store"); setSelectedProduct(null); }}>← Назад в каталог</button>
+      <button className="back-link" onClick={() => { setPage("store"); setSelectedProduct(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}><ArrowLeft size={17}/> <span>Назад в каталог</span></button>
       <div className="product-detail">
         <div className="detail-gallery">
           {selectedProduct.image_url ? <img src={selectedProduct.image_url} alt={selectedProduct.name}/> : <div className="detail-no-image"><ImagePlus size={42}/><span>Фотография не добавлена</span></div>}
