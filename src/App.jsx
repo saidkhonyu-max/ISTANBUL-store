@@ -236,7 +236,7 @@ export default function App() {
     const rows = Object.entries(draft.sizes).map(([size, stock]) => ({ product_id: productId, size, stock: Number(stock || 0) }));
     const { error: variantError } = await supabase.from("product_variants").insert(rows);
     if (variantError) { setError(variantError.message); return; }
-    setModal(false); await loadProducts();
+    setModal(false); await loadProducts(); if (editing && selectedProduct?.id === productId) { const { data: refreshed } = await supabase.from("products").select("*, product_variants(*)").eq("id", productId).single(); if (refreshed) setSelectedProduct(refreshed); }
   }
 
 
