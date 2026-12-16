@@ -58,3 +58,26 @@
 
 .hero-address{display:flex;align-items:center;gap:12px;width:max-content;max-width:100%;margin:-12px 0 28px;color:#eee;text-decoration:none;border:1px solid #ffffff35;padding:12px 15px;position:relative;z-index:1;transition:background .2s,border-color .2s}.hero-address:hover{background:#ffffff12;border-color:#c8b99d}.hero-address>svg{color:#c8b99d;flex-shrink:0}.hero-address span:nth-child(2){display:flex;flex-direction:column;gap:4px}.hero-address b{font-size:11px;letter-spacing:1.5px}.hero-address small{font-size:11px;color:#bdb8af;line-height:1.4}.address-arrow{color:#c8b99d;margin-left:8px}
 @media(max-width:600px){.hero-address{width:100%;box-sizing:border-box}.hero-address small{font-size:10px}}
+
+
+/* Marketplace-style navigation buttons */
+.catalog-cta{
+  position:relative;z-index:1;min-height:54px;padding:0 23px;border:0;border-radius:999px;
+  background:#f4f0e8;color:#171717;font-size:13px;font-weight:700;letter-spacing:.1px;
+  gap:22px;box-shadow:0 8px 24px #0002;transition:transform .2s,background .2s,box-shadow .2s
+}
+.catalog-cta:hover{background:#fff;transform:translateY(-2px);box-shadow:0 12px 28px #0003}
+.catalog-cta svg{transition:transform .2s}
+.catalog-cta:hover svg{transform:translateX(3px)}
+.back-link{
+  display:inline-flex;align-items:center;gap:9px;min-height:42px;padding:0 15px 0 12px;
+  margin:0 0 22px;border:1px solid #e8e5df;border-radius:999px;background:#fff;
+  color:#292722;font-size:12px;font-weight:600;letter-spacing:0;
+  box-shadow:0 2px 8px #17171708;transition:background .2s,border-color .2s,transform .2s
+}
+.back-link svg{color:#8b7659}
+.back-link:hover{background:#f4f1eb;border-color:#d8d0c3;transform:translateX(-2px)}
+@media(max-width:560px){
+  .catalog-cta{min-height:52px;padding:0 20px;font-size:13px}
+  .back-link{min-height:44px;margin-bottom:16px;padding:0 15px 0 12px}
+}
