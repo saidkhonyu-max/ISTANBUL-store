@@ -109,7 +109,7 @@ export default function App() {
   const [variants, setVariants] = useState({});
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState(null);
-  const isAdmin = Boolean(isAdmin && session.user?.app_metadata?.provider !== "google");
+  const isAdmin = Boolean(session && session.user?.app_metadata?.provider !== "google");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Все");
   const [favoriteIds, setFavoriteIds] = useState(() => JSON.parse(localStorage.getItem("istanbul-favorites") || "[]"));
