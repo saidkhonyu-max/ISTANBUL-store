@@ -104,6 +104,7 @@ async function readZipImages(file) {
 
 export default function App() {
   const [page, setPage] = useState("store");
+  const [selectedProduct, setSelectedProduct] = useState(null);
   const [products, setProducts] = useState([]);
   const [variants, setVariants] = useState({});
   const [loading, setLoading] = useState(true);
@@ -293,8 +294,32 @@ export default function App() {
       <section id="catalog" className="catalog"><div className="section-head"><div><p className="eyebrow">НАШ ВЫБОР</p><h2>Каталог</h2></div><div className="search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск товара"/></div></div>
         <div className="filters">{categories.map(c => <button key={c} className={category === c ? "selected" : ""} onClick={() => setCategory(c)}>{c}</button>)}</div>
         {loading ? <p className="muted">Загружаем каталог…</p> : filtered.length === 0 ? <div className="empty"><Shirt size={30}/><p>Пока товаров нет.</p><span>Добавь первый товар через панель управления.</span></div> :
-          <div className="product-grid">{filtered.map(p => <article className="product" key={p.id}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}{p.category && <span className="tag">{p.category}</span>}</div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div>{Number(p.price) > 0 && <strong>{money(p.price)}</strong>}</div>{(p.product_variants || []).length > 0 && <div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div>}</article>)}</div>}
+          <div className="product-grid">{filtered.map(p => <article className="product" key={p.id} role="button" tabIndex={0} onClick={() => { setSelectedProduct(p); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedProduct(p); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); } }}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}{p.category && <span className="tag">{p.category}</span>}</div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div>{Number(p.price) > 0 && <strong>{money(p.price)}</strong>}</div>{(p.product_variants || []).length > 0 && <div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div>}</article>)}</div>}
       </section>
+    </main>}
+
+    {page === "product" && selectedProduct && <main className="product-page">
+      <button className="back-link" onClick={() => { setPage("store"); setSelectedProduct(null); }}>← Назад в каталог</button>
+      <div className="product-detail">
+        <div className="detail-gallery">
+          {selectedProduct.image_url ? <img src={selectedProduct.image_url} alt={selectedProduct.name}/> : <div className="detail-no-image"><ImagePlus size={42}/><span>Фотография не добавлена</span></div>}
+          <span className="detail-image-label">ISTANBUL STORE</span>
+        </div>
+        <section className="detail-info">
+          <p className="eyebrow">{selectedProduct.category || "КОЛЛЕКЦИЯ ISTANBUL"}</p>
+          <h1>{selectedProduct.name}</h1>
+          <div className="detail-price">{Number(selectedProduct.price) > 0 ? <>{money(selectedProduct.price)} <small>сум</small></> : "Цена уточняется"}</div>
+          <div className="detail-rule"/>
+          <h3>Описание</h3>
+          <p className="detail-description">{selectedProduct.description?.trim() || "Описание этого товара пока не добавлено."}</p>
+          <div className="detail-rule"/>
+          <h3>Размеры и наличие</h3>
+          {(selectedProduct.product_variants || []).length ? <div className="detail-sizes">{selectedProduct.product_variants.map(v => <span key={v.id} className={Number(v.stock) > 0 ? "available" : "unavailable"}>{v.size}<small>{Number(v.stock) > 0 ? "В наличии" : "Нет"}</small></span>)}</div> : <p className="detail-muted">Информация о размерах пока не добавлена.</p>}
+          <div className="detail-note"><Package size={18}/><span>Актуальная информация о товаре из каталога ISTANBUL.</span></div>
+          <button className="detail-back-button" onClick={() => { setPage("store"); setSelectedProduct(null); }}>Продолжить покупки <span>↗</span></button>
+        </section>
+      </div>
+      <section className="detail-extra"><p className="eyebrow">ISTANBUL FASHION STORE</p><h2>Детали имеют значение.</h2><p>Изучите описание, доступные размеры и наличие перед покупкой.</p></section>
     </main>}
 
     {page === "admin" && (session ? <main className="admin">
