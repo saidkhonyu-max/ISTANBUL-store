@@ -137,3 +137,8 @@ button,.product,.detail-back-button{transition:background .2s,color .2s,border-c
  .order-card{padding:14px}
  .order-card-head{align-items:flex-start;flex-direction:column}
 }
+
+.topbar{gap:12px}
+.topbar nav{flex:1;justify-content:center;overflow-x:auto;scrollbar-width:none;min-width:0}
+.topbar nav::-webkit-scrollbar{display:none}
+@media(max-width:560px){.topbar{gap:7px}.topbar nav{justify-content:flex-start}.topbar nav button{flex:none;font-size:9px}.brand{gap:6px;letter-spacing:1px}.outline.small{white-space:nowrap}}
