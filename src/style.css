@@ -55,3 +55,6 @@
   .detail-info h1{font-size:38px}
   .detail-extra{margin-top:45px;padding:38px 16px}
 }
+
+.hero-address{display:flex;align-items:center;gap:12px;width:max-content;max-width:100%;margin:-12px 0 28px;color:#eee;text-decoration:none;border:1px solid #ffffff35;padding:12px 15px;position:relative;z-index:1;transition:background .2s,border-color .2s}.hero-address:hover{background:#ffffff12;border-color:#c8b99d}.hero-address>svg{color:#c8b99d;flex-shrink:0}.hero-address span:nth-child(2){display:flex;flex-direction:column;gap:4px}.hero-address b{font-size:11px;letter-spacing:1.5px}.hero-address small{font-size:11px;color:#bdb8af;line-height:1.4}.address-arrow{color:#c8b99d;margin-left:8px}
+@media(max-width:600px){.hero-address{width:100%;box-sizing:border-box}.hero-address small{font-size:10px}}
