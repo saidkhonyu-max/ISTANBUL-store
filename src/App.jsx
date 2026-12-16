@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase, isConfigured } from "./supabase";
-import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes, MapPin, ArrowLeft, ArrowRight, Heart, ShoppingBag, History, SlidersHorizontal } from "lucide-react";
+import { Plus, Search, LogOut, Shirt, Package, ImagePlus, Pencil, Trash2, X, Boxes, MapPin, ArrowLeft, ArrowRight, Heart, ShoppingBag, History, SlidersHorizontal, Home, UserRound, Chrome } from "lucide-react";
 
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL", "ONE SIZE"];
 const money = (v) => new Intl.NumberFormat("ru-RU").format(Number(v || 0));
@@ -109,6 +109,7 @@ export default function App() {
   const [variants, setVariants] = useState({});
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState(null);
+  const isAdmin = Boolean(isAdmin && session.user?.app_metadata?.provider !== "google");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Все");
   const [favoriteIds, setFavoriteIds] = useState(() => JSON.parse(localStorage.getItem("istanbul-favorites") || "[]"));
@@ -147,7 +148,7 @@ export default function App() {
   useEffect(() => {
     if (!isConfigured) return;
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => { setSession(s); if (s?.user?.app_metadata?.provider === "google") setPage("account"); });
     loadProducts();
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -182,6 +183,12 @@ export default function App() {
     const { error } = await supabase.auth.signInWithPassword({
       email: form.get("email"), password: form.get("password")
     });
+    if (error) setError(error.message);
+  }
+
+  async function signInGoogle() {
+    setError("");
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
     if (error) setError(error.message);
   }
 
@@ -309,8 +316,8 @@ export default function App() {
   return <div className="app">
     <header className="topbar">
       <button className="brand" onClick={() => setPage("store")}><span className="brand-mark">I</span><span>ISTANBUL<small>FASHION STORE</small></span></button>
-      <nav><button className={page === "store" ? "active" : ""} onClick={() => setPage("store")}>Магазин</button><button className={page === "favorites" ? "active" : ""} onClick={() => setPage("favorites")}><Heart size={14}/> Избранное {favoriteIds.length||""}</button><button className={page === "cart" ? "active" : ""} onClick={() => setPage("cart")}><ShoppingBag size={14}/> Корзина {cart.length||""}</button><button className={page === "orders" ? "active" : ""} onClick={() => setPage("orders")}><History size={14}/> Заказы</button>{session && <button className={page === "admin" ? "active" : ""} onClick={() => setPage("admin")}>Управление</button>}</nav>
-      {session ? <button className="outline small" onClick={signOut}><LogOut size={15}/> Выйти</button> : <button className="outline small" onClick={() => setPage("login")}>Вход администратора</button>}
+      <div className="topbar-actions">{isAdmin && <button className="outline small" onClick={() => setPage("admin")}>Управление</button>}</div>
+      {isAdmin ? <button className="outline small" onClick={signOut}><LogOut size={15}/> Выйти</button> : <button className="outline small" onClick={() => setPage("account")}>Профиль</button>}
     </header>
 
     {page === "login" && <main className="login-wrap"><form className="login-card" onSubmit={signIn}><p className="eyebrow">ЗАКРЫТЫЙ ДОСТУП</p><h1>Вход в админку</h1><label>Email<input name="email" type="email" required placeholder="admin@example.com"/></label><label>Пароль<input name="password" type="password" required placeholder="Пароль"/></label><button className="primary">Войти</button>{error && <p className="error">{error}</p>}</form></main>}
@@ -320,7 +327,7 @@ export default function App() {
       <section id="catalog" className="catalog"><div className="section-head"><div><p className="eyebrow">НАШ ВЫБОР</p><h2>Каталог</h2></div><div className="search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск товара"/></div></div>
         <div className="filters">{categories.map(c => <button key={c} className={category === c ? "selected" : ""} onClick={() => setCategory(c)}>{c}</button>)}</div><div className="catalog-tools"><label><SlidersHorizontal size={15}/> Сортировка<select value={sortOrder} onChange={e=>setSortOrder(e.target.value)}><option value="newest">Сначала новые</option><option value="price-low">Сначала дешевле</option><option value="price-high">Сначала дороже</option><option value="name">По названию</option></select></label><label>Размер<select value={sizeFilter} onChange={e=>setSizeFilter(e.target.value)}>{["Все размеры",...SIZES].map(x=><option key={x}>{x}</option>)}</select></label><label>От <input type="number" min="0" value={minPrice} onChange={e=>setMinPrice(e.target.value)} placeholder="0"/></label><label>До <input type="number" min="0" value={maxPrice} onChange={e=>setMaxPrice(e.target.value)} placeholder="Любая"/></label></div>
         {loading ? <p className="muted">Загружаем каталог…</p> : filtered.length === 0 ? <div className="empty"><Shirt size={30}/><p>Пока товаров нет.</p><span>Добавь первый товар через панель управления.</span></div> :
-          <div className={`product-grid ${session ? "admin-edit-grid" : ""}`}>{filtered.map(p => <article className="product" key={p.id} role="button" tabIndex={0} onClick={() => { setSelectedProduct(p); setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||""); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedProduct(p); setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||""); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); } }}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}{p.category && <span className="tag">{p.category}</span>}{session && <button className="admin-card-edit" aria-label="Редактировать товар" title="Редактировать" onClick={e=>{e.stopPropagation();openEdit(p);}}><Pencil size={16}/><span>Изменить</span></button>}<button className={`favorite-button ${favoriteIds.includes(p.id)?"is-favorite":""}`} aria-label="Избранное" onClick={e=>{e.stopPropagation();toggleFavorite(p.id);}}><Heart size={17} fill={favoriteIds.includes(p.id)?"currentColor":"none"}/></button></div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div>{Number(p.price) > 0 && <strong>{money(p.price)}</strong>}</div>{(p.product_variants || []).length > 0 && <div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div>}</article>)}</div>}
+          <div className={`product-grid ${isAdmin ? "admin-edit-grid" : ""}`}>{filtered.map(p => <article className="product" key={p.id} role="button" tabIndex={0} onClick={() => { setSelectedProduct(p); setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||""); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedProduct(p); setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||""); setPage("product"); window.scrollTo({ top: 0, behavior: "smooth" }); } }}><div className="product-image">{p.image_url ? <img src={p.image_url} alt={p.name}/> : <div className="no-image"><ImagePlus/></div>}{p.category && <span className="tag">{p.category}</span>}{isAdmin && <button className="admin-card-edit" aria-label="Редактировать товар" title="Редактировать" onClick={e=>{e.stopPropagation();openEdit(p);}}><Pencil size={16}/><span>Изменить</span></button>}<button className={`favorite-button ${favoriteIds.includes(p.id)?"is-favorite":""}`} aria-label="Избранное" onClick={e=>{e.stopPropagation();toggleFavorite(p.id);}}><Heart size={17} fill={favoriteIds.includes(p.id)?"currentColor":"none"}/></button></div><div className="product-info"><div><h3>{p.name}</h3><p>{p.description}</p></div>{Number(p.price) > 0 && <strong>{money(p.price)}</strong>}</div>{(p.product_variants || []).length > 0 && <div className="sizes">{(p.product_variants || []).filter(v => v.stock > 0).map(v => <span key={v.id}>{v.size}</span>)}{totalStock(p) === 0 && <em>Нет в наличии</em>}</div>}</article>)}</div>}
       </section>
     </main>}
 
@@ -333,7 +340,7 @@ export default function App() {
         </div>
         <section className="detail-info">
           <p className="eyebrow">{selectedProduct.category || "КОЛЛЕКЦИЯ ISTANBUL"}</p>
-          <div className="detail-title-row"><h1>{selectedProduct.name}</h1>{session && <button className="detail-edit-button" onClick={()=>openEdit(selectedProduct)}><Pencil size={16}/> Редактировать</button>}</div>
+          <div className="detail-title-row"><h1>{selectedProduct.name}</h1>{isAdmin && <button className="detail-edit-button" onClick={()=>openEdit(selectedProduct)}><Pencil size={16}/> Редактировать</button>}</div>
           <div className="detail-price">{Number(selectedProduct.price) > 0 ? <>{money(selectedProduct.price)} <small>сум</small></> : "Цена уточняется"}</div>
           <div className="detail-rule"/>
           <h3>Описание</h3>
@@ -350,10 +357,12 @@ export default function App() {
     </main>}
 
 
-    {page === "favorites" && <main className="catalog utility-page"><div className="section-head"><div><p className="eyebrow">ВАША ПОДБОРКА</p><h2>Избранное</h2></div></div>{favoriteProducts.length?<div className="product-grid">{favoriteProducts.map(p=><article className="product" key={p.id} onClick={()=>{setSelectedProduct(p);setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||"");setPage("product");}}><div className="product-image">{p.image_url&&<img src={p.image_url} alt={p.name}/>}{session && <button className="admin-card-edit" aria-label="Редактировать товар" onClick={e=>{e.stopPropagation();openEdit(p);}}><Pencil size={16}/><span>Изменить</span></button>}<button className="favorite-button is-favorite" onClick={e=>{e.stopPropagation();toggleFavorite(p.id);}}><Heart size={17} fill="currentColor"/></button></div><div className="product-info"><h3>{p.name}</h3><strong>{money(p.price)} сум</strong></div></article>)}</div>:<div className="empty"><Heart/><p>Пока ничего не сохранено</p><span>Нажми на сердечко в карточке товара.</span></div>}</main>}
+    {page === "favorites" && <main className="catalog utility-page"><div className="section-head"><div><p className="eyebrow">ВАША ПОДБОРКА</p><h2>Избранное</h2></div></div>{favoriteProducts.length?<div className="product-grid">{favoriteProducts.map(p=><article className="product" key={p.id} onClick={()=>{setSelectedProduct(p);setSelectedSize((p.product_variants||[]).find(v=>Number(v.stock)>0)?.size||"");setPage("product");}}><div className="product-image">{p.image_url&&<img src={p.image_url} alt={p.name}/>}{isAdmin && <button className="admin-card-edit" aria-label="Редактировать товар" onClick={e=>{e.stopPropagation();openEdit(p);}}><Pencil size={16}/><span>Изменить</span></button>}<button className="favorite-button is-favorite" onClick={e=>{e.stopPropagation();toggleFavorite(p.id);}}><Heart size={17} fill="currentColor"/></button></div><div className="product-info"><h3>{p.name}</h3><strong>{money(p.price)} сум</strong></div></article>)}</div>:<div className="empty"><Heart/><p>Пока ничего не сохранено</p><span>Нажми на сердечко в карточке товара.</span></div>}</main>}
     {page === "cart" && <main className="catalog utility-page cart-page"><div className="section-head"><div><p className="eyebrow">ВАШ ВЫБОР</p><h2>Корзина</h2></div></div>{cart.length?<><div className="cart-list">{cart.map(item=><article className="cart-row" key={item.key}>{item.image_url&&<img src={item.image_url} alt={item.name}/>}<div className="cart-row-info"><b>{item.name}</b><span>Размер: {item.size}</span><strong>{money(item.price)} сум</strong><div className="quantity"><button onClick={()=>changeCartQty(item.key,-1)}>−</button><span>{item.quantity}</span><button onClick={()=>changeCartQty(item.key,1)}>＋</button><button className="remove-cart" onClick={()=>removeCartItem(item.key)}>Удалить</button></div></div></article>)}</div><div className="cart-summary"><span>Итого</span><strong>{money(cartTotal)} сум</strong><button className="primary" onClick={completeOrder}>Оформить заказ</button><p>История хранится на этом устройстве.</p></div></>:<div className="empty"><ShoppingBag/><p>Корзина пока пуста</p><button className="primary" onClick={()=>setPage("store")}>Перейти в каталог</button></div>}</main>}
+
+    {page === "account" && <main className="catalog utility-page account-page"><div className="account-card"><div className="account-avatar"><UserRound size={30}/></div><p className="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p><h2>Мой профиль</h2>{session ? <><p className="account-email">{session.user?.email || "Google аккаунт"}</p><div className="account-links"><button onClick={()=>setPage("orders")}><History size={17}/> История заказов <ArrowRight size={16}/></button><button onClick={()=>setPage("favorites")}><Heart size={17}/> Избранное <ArrowRight size={16}/></button><button onClick={()=>setPage("cart")}><ShoppingBag size={17}/> Корзина <ArrowRight size={16}/></button></div><button className="outline account-logout" onClick={signOut}><LogOut size={16}/> Выйти из аккаунта</button></> : <><p>Войди, чтобы пользоваться профилем и персональными функциями магазина.</p><button className="google-login account-google" onClick={signInGoogle}><Chrome size={17}/> Продолжить с Google</button><button className="outline account-admin-login" onClick={()=>setPage("login")}>Вход администратора</button></>}{error && <p className="error">{error}</p>}</div></main>}
     {page === "orders" && <main className="catalog utility-page"><div className="section-head"><div><p className="eyebrow">ВАШИ ПОКУПКИ</p><h2>История заказов</h2></div></div>{orderHistory.length?<div className="orders-list">{orderHistory.map(order=><article className="order-card" key={order.id}><div className="order-card-head"><b>Заказ {order.id}</b><span>{new Date(order.date).toLocaleString("ru-RU")}</span></div>{order.items.map(item=><div className="order-item" key={item.key}>{item.name} · {item.size} × {item.quantity}<strong>{money(item.price*item.quantity)} сум</strong></div>)}<div className="order-card-foot"><span>{order.status}</span><b>{money(order.total)} сум</b></div></article>)}</div>:<div className="empty"><History/><p>Заказов пока нет</p></div>}</main>}
-\n    {page === "admin" && (session ? <main className="admin">
+\n    {page === "admin" && (isAdmin ? <main className="admin">
       <div className="admin-heading"><div><p className="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Товары</h1><p className="muted">Добавляй товары, загружай фото и контролируй остатки.</p></div><div className="admin-buttons"><label className={`outline zip-import ${importing ? "disabled" : ""}`}><Package size={17}/> {importing ? "Импорт…" : "Импорт ZIP"}<input type="file" accept=".zip,application/zip" disabled={importing} onChange={importZip}/></label><button className="primary" onClick={openNew}><Plus size={17}/> Добавить товар</button></div></div>
       {importProgress && <p className="import-progress">{importProgress}</p>}
       <div className="stats"><div><Package/><span>Товаров</span><b>{products.length}</b></div><div><Boxes/><span>Единиц на складе</span><b>{products.reduce((n,p) => n + totalStock(p), 0)}</b></div><div><Shirt/><span>Категорий</span><b>{categories.length - 1}</b></div></div>
@@ -371,6 +380,13 @@ export default function App() {
       <div><div className="label-row"><b>Размеры и остатки</b><small>Укажи количество для каждого размера</small></div><div className="size-editor">{SIZES.map(s => <label key={s}><span>{s}</span><input type="number" min="0" step="1" value={draft.sizes[s] ?? 0} onChange={e => setDraft({...draft, sizes:{...draft.sizes, [s]:e.target.value}})}/></label>)}</div></div>
       {error && <p className="error">{error}</p>}<div className="modal-actions"><button type="button" className="outline" onClick={() => setModal(false)}>Отмена</button><button className="primary">{editing ? "Сохранить изменения" : "Добавить товар"}</button></div>
     </form></div>}
+
+    <nav className="bottom-nav" aria-label="Основная навигация">
+      <button className={page === "store" || page === "product" ? "active" : ""} onClick={()=>{setPage("store");window.scrollTo({top:0,behavior:"smooth"});}}><Home size={21}/><span>Главная</span></button>
+      <button className={page === "favorites" ? "active" : ""} onClick={()=>setPage("favorites")}><Heart size={21}/><span>Избранное</span>{favoriteIds.length>0&&<i>{favoriteIds.length}</i>}</button>
+      <button className={"bottom-cart " + (page === "cart" ? "active" : "")} onClick={()=>setPage("cart")}><span className="bottom-cart-icon"><ShoppingBag size={23}/>{cart.length>0&&<i>{cart.length}</i>}</span><span>Корзина</span></button>
+      <button className={page === "account" || page === "login" || page === "orders" ? "active" : ""} onClick={()=>setPage("account")}><UserRound size={21}/><span>Профиль</span></button>
+    </nav>
     <footer>ISTANBUL <span>FASHION STORE</span></footer>
   </div>;
 }
